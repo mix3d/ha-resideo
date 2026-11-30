@@ -152,7 +152,7 @@ const CARD_STYLE = `
   .menu-btn { position: absolute; top: 4px; right: 4px; width: 48px; height: 48px; display: inline-flex; align-items: center;
     justify-content: center; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--rc-text-2); z-index: 1; }
   .menu-btn ha-icon { --mdc-icon-size: 24px; }
-  .inner.ro { pointer-events: none; }
+  .inner.ro { cursor: default; }
   button.note { width: calc(100% - 2 * var(--rc-space-4)); border: none; text-align: left; font: inherit; font-size: var(--rc-font-s); }
   .chip.static { cursor: default; }
   .corner ha-icon { --mdc-icon-size: 24px; color: var(--rc-text-2); }
@@ -417,9 +417,7 @@ class ResideoThermostatCard extends ResideoBase {
     this._error = "";
     this._lastHtml = "";
     if (this._inner) this._inner.setConfig(this._innerConfig());
-    // Read-only also stops the dial and its -/+ (HA's own card, which has no such option).
-    const inner = this._root && this._root.querySelector(".inner");
-    if (inner) inner.classList.toggle("ro", this._readOnly);
+    if (this._root) this._lockInner();
     if (this._hass) this._render();
   }
 
@@ -442,6 +440,15 @@ class ResideoThermostatCard extends ResideoBase {
   _innerConfig() {
     return { type: "thermostat", entity: this._config.entity,
       show_current_as_primary: this._opt("show_current_as_primary") };
+  }
+
+  // Read-only also stops the dial and its -/+ (HA's own card, which has no such option).
+  // `inert`, not pointer-events: HA's -/+ and slider turn pointer events back on for
+  // themselves, and keyboard focus would still reach them.
+  _lockInner() {
+    const inner = this._root.querySelector(".inner");
+    inner.inert = this._readOnly;
+    inner.classList.toggle("ro", this._readOnly);
   }
 
   // The inner card's ⋮ opens HA's generic entity dialog, which this card replaces: hide it.
@@ -504,7 +511,7 @@ class ResideoThermostatCard extends ResideoBase {
     if (this._root) return;
     this._root = this.attachShadow({ mode: "open" });
     this._root.innerHTML = `<style>${CARD_STYLE}</style><ha-card><div class="inner"></div><div class="extras"></div></ha-card><dialog class="dlg" autofocus></dialog>`;
-    this._root.querySelector(".inner").classList.toggle("ro", this._readOnly);
+    this._lockInner();
     this._setupDialog();
     const helpers = await window.loadCardHelpers();
     this._inner = await helpers.createCardElement(this._innerConfig());
