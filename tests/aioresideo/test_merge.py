@@ -279,3 +279,16 @@ def test_merge_is_pure(device_shadow, rooms, fixture_loader) -> None:
     apply_live_feed(device_shadow, rooms, _feed(fixture_loader, "live_sensor_builtin.json"))
     assert device_shadow == before_shadow  # inputs untouched
     assert rooms == before_rooms
+
+
+def test_current_schedule_period_merge() -> None:
+    from tests.homes import captured_pushes, load_home
+
+    device = load_home("t9-wifi-vacation")["data"]["devices"][0]
+    (push,) = [v for n, v in captured_pushes(device) if n == "CurrentSchedulePeriod"]
+    shadow = copy.deepcopy(device["shadow"])
+    shadow["Reported"]["CurrentSchedulePeriod"] = {"Day": "Thursday", "Period": "Wake"}
+
+    merged, _ = apply_live_feed(shadow, {}, ResideoLiveFeed("mac", "CurrentSchedulePeriod", push))
+    t = ResideoThermostat(merged)
+    assert (t.schedule_day, t.schedule_period) == (push["Day"], push["Period"])

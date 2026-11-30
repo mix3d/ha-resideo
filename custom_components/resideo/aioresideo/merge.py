@@ -6,7 +6,7 @@ paths, and return new dict(s) — **never mutating the inputs**. Only keys prese
 in the push are written (**no-clobber**). See ``resideo-api-spec.md`` §9.
 
 Merged value-types are exactly :data:`LIVE_FEED_MERGED_PROPERTIES`: ``Setpoint``, ``OperationStatus``,
-``SystemSwitch``, ``FanSwitch``, ``Sensor``, ``Rooms``, and the
+``SystemSwitch``, ``FanSwitch``, ``Sensor``, ``Rooms``, ``CurrentSchedulePeriod``, and the
 ``Displayed{Indoor,Outdoor}{Temperature,Humidity}`` family. ``Sensor`` needs special care: the
 cloud labels each push with the identity of the *previous* accessory (see
 :func:`_sensor_push_target`), so its header is decoded, not trusted. Every *other* LiveFeed type
@@ -256,6 +256,16 @@ def _apply_displayed(
         _reported(shadow)[key] = v
 
 
+def _apply_current_schedule_period(
+    shadow: dict[str, Any], rooms: dict[str, Any], value: dict[str, Any]
+) -> None:
+    """``{"Day", "Period"}`` -> ``Reported.CurrentSchedulePeriod``, the same two keys
+    (tests/homes/t9-wifi-vacation.json: ``{"Day": "Friday", "Period": "Custom2"}``)."""
+    period = _reported(shadow).setdefault("CurrentSchedulePeriod", {})
+    _set_if_present(period, "Day", value, "Day")
+    _set_if_present(period, "Period", value, "Period")
+
+
 # -- dispatch (the authoritative set of merged property types) -----------------
 _DISPATCH = {
     "Setpoint": _apply_setpoint,
@@ -264,6 +274,7 @@ _DISPATCH = {
     "FanSwitch": _apply_fan_switch,
     "Sensor": _apply_sensor,
     "Rooms": _apply_rooms,
+    "CurrentSchedulePeriod": _apply_current_schedule_period,
     "DisplayedIndoorTemperature": partial(_apply_displayed, key="DisplayedIndoorTemperature"),
     "DisplayedIndoorHumidity": partial(_apply_displayed, key="DisplayedIndoorHumidity"),
     "DisplayedOutdoorTemperature": partial(_apply_displayed, key="DisplayedOutdoorTemperature"),
