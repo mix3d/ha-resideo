@@ -260,6 +260,20 @@
         "fan_mode": { "name": "Fan", "description": "Default: the current vacation's, else Auto." }
       }
     },
+    "set_schedule_period": {
+      "name": "Set schedule period",
+      "description": "Change one period of the schedule (Wake, Away, Home, Sleep or a custom one) on some days or all, like the app's schedule editor. Only the fields given change.",
+      "fields": {
+        "period": { "name": "Period", "description": "The period's type: Wake, Away, Home, Sleep, Custom1 or Custom2." },
+        "days": { "name": "Days", "description": "Days to change. Default: every day." },
+        "start_time": { "name": "Start time", "description": "When the period starts." },
+        "heat_setpoint": { "name": "Heat to", "description": "°F." },
+        "cool_setpoint": { "name": "Cool to", "description": "°F." },
+        "fan_mode": { "name": "Fan", "description": "The fan during the period." },
+        "rooms": { "name": "Rooms", "description": "Room ids to average during the period, e.g. [0, 1]." },
+        "enabled": { "name": "Enabled", "description": "Off: skip the period, as the app's cancelled periods are." }
+      }
+    },
     "get_schedule": {
       "name": "Get schedule",
       "description": "Read the thermostat's whole schedule from Resideo: every day, its periods, their start times, temperatures, fan and rooms."

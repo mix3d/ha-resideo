@@ -65,3 +65,56 @@ set_vacation:
             - auto
             - "on"
             - Circulate
+set_schedule_period:
+  target:
+    entity:
+      integration: resideo
+      domain: climate
+  fields:
+    period:
+      required: true
+      example: Wake
+      selector:
+        select:
+          options: [Wake, Away, Home, Sleep, Custom1, Custom2]
+    days:
+      required: false
+      selector:
+        select:
+          multiple: true
+          options: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+    start_time:
+      required: false
+      selector:
+        time:
+    heat_setpoint:
+      required: false
+      selector:
+        number:
+          min: 40
+          max: 90
+          unit_of_measurement: "°F"
+    cool_setpoint:
+      required: false
+      selector:
+        number:
+          min: 50
+          max: 99
+          unit_of_measurement: "°F"
+    fan_mode:
+      required: false
+      selector:
+        select:
+          options:
+            - auto
+            - "on"
+            - Circulate
+    rooms:
+      required: false
+      example: "[0, 1]"
+      selector:
+        object:
+    enabled:
+      required: false
+      selector:
+        boolean:

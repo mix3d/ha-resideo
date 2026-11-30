@@ -56,6 +56,7 @@ from .aioresideo.const import (
     SYSTEM_SWITCH_OFF,
 )
 from .aioresideo.exceptions import ResideoError
+from .aioresideo.schedule import WEEKDAYS, edit_period
 from .coordinator import ResideoConfigEntry, ResideoDataUpdateCoordinator
 from .entity import OptimisticWriteMixin, ResideoEntity
 from .hold import follows_timed_schedule, write_hold
@@ -95,6 +96,7 @@ SERVICE_END_VACATION = "end_vacation"
 SERVICE_SET_VACATION = "set_vacation"
 SERVICE_GET_SCHEDULE = "get_schedule"
 SERVICE_SET_SCHEDULE = "set_schedule"
+SERVICE_SET_SCHEDULE_PERIOD = "set_schedule_period"
 
 RESIDEO_STATUS_TO_PRESET: dict[str, str] = {
     SETPOINT_NO_HOLD: PRESET_NONE,
@@ -162,6 +164,20 @@ async def async_setup_entry(
     )
     platform.async_register_entity_service(
         SERVICE_SET_SCHEDULE, {vol.Optional("schedule"): dict}, "async_set_schedule"
+    )
+    platform.async_register_entity_service(
+        SERVICE_SET_SCHEDULE_PERIOD,
+        {
+            vol.Required("period"): cv.string,
+            vol.Optional("days"): vol.All(cv.ensure_list, [vol.In(WEEKDAYS)]),
+            vol.Optional("start_time"): cv.time,
+            vol.Optional("heat_setpoint"): vol.Coerce(float),
+            vol.Optional("cool_setpoint"): vol.Coerce(float),
+            vol.Optional("fan_mode"): cv.string,
+            vol.Optional("rooms"): vol.All(cv.ensure_list, [vol.Coerce(int)]),
+            vol.Optional("enabled"): cv.boolean,
+        },
+        "async_set_schedule_period",
     )
 
 
@@ -605,6 +621,42 @@ class ResideoClimate(OptimisticWriteMixin, ResideoEntity, ClimateEntity):
             )
         try:
             await self.coordinator.api.async_set_schedule(self._mac, schedule)
+        except ResideoError as err:
+            raise HomeAssistantError(f"Failed to set the schedule: {err}") from err
+        await self._async_post_write({})
+
+    async def async_set_schedule_period(
+        self,
+        period: str,
+        days: list[str] | None = None,
+        start_time: time | None = None,
+        heat_setpoint: float | None = None,
+        cool_setpoint: float | None = None,
+        fan_mode: str | None = None,
+        rooms: list[int] | None = None,
+        enabled: bool | None = None,
+    ) -> None:
+        """Change one period of the schedule (on some days, or all), as the app's editor does:
+        read the schedule fresh, change that period, send the whole schedule back."""
+        try:
+            current = await self.coordinator.api.async_get_schedule(self._mac)
+            edited = edit_period(
+                current,
+                period,
+                days,
+                start=f"{start_time.hour:02d}:{start_time.minute:02d}:00" if start_time else None,
+                heat=round(heat_setpoint) if heat_setpoint is not None else None,
+                cool=round(cool_setpoint) if cool_setpoint is not None else None,
+                fan=HA_TO_RESIDEO_FAN.get(fan_mode, fan_mode) if fan_mode else None,
+                rooms=rooms,
+                enabled=enabled,
+            )
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        except ResideoError as err:
+            raise HomeAssistantError(f"Failed to read the schedule: {err}") from err
+        try:
+            await self.coordinator.api.async_set_schedule(self._mac, edited)
         except ResideoError as err:
             raise HomeAssistantError(f"Failed to set the schedule: {err}") from err
         await self._async_post_write({})
