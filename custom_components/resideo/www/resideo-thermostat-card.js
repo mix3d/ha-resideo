@@ -7,7 +7,9 @@
  * Adds, from the Resideo integration's entities on the same device: the room-priority count and
  * humidity at the dial's top corners; the hold status ("Following Schedule", "Using Away Settings"
  * when geofenced, "Schedule Off", or a pill that opens Hold Options / Vacation Hold like the T9);
- * an upcoming-vacation note; and T9-style Mode and Fan buttons. The hold status is also a card
+ * an upcoming-vacation note; T9-style Mode and Fan buttons; and a ⋮ menu (Vacation Settings, Room
+ * priority, Thermostat settings, History, Device page). Each part can be turned off in the card's
+ * editor, and `read_only: true` shows it all without controls. The hold status is also a card
  * feature, `custom:resideo-hold-feature`, for HA's own thermostat and tile cards.
  *
  * HA has no public component library for custom cards ("build or bundle your own"), so the
@@ -114,15 +116,45 @@ const CONTROL_STYLE = `
   .item ha-icon { --mdc-icon-size: 28px; flex-shrink: 0; }
   .item small { display: block; font-size: var(--rc-font-s); color: var(--rc-text-2); }
   .error { color: var(--ha-color-text-danger, var(--error-color, #db4437)); font-size: var(--rc-font-s); text-align: center; }
+  .pill.static { display: inline-flex; align-items: center; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: var(--rc-space-1); padding: var(--rc-space-1);
+    border-radius: calc(var(--rc-control-h) / 2 + 4px); background: var(--rc-fill); }
+  .seg button { min-height: calc(var(--rc-control-h) - 6px); border: none; border-radius: calc(var(--rc-control-h) / 2);
+    background: transparent; color: var(--rc-text-2); font-weight: var(--rc-weight); }
+  .seg button.on { background: var(--ha-card-background, var(--card-background-color, #1c1c1c)); color: var(--rc-text); }
+  .rooms { display: flex; flex-direction: column; }
+  .room { display: flex; align-items: center; gap: var(--rc-gap); min-height: 48px; padding: 0 var(--rc-space-2);
+    border-radius: var(--rc-radius); font-size: var(--rc-font-m); cursor: pointer; }
+  .room input { width: 20px; height: 20px; margin: 0; accent-color: var(--rc-focus); }
+  .room .name { flex: 1; }
+  .room .val { color: var(--rc-text-2); font-variant-numeric: tabular-nums; }
+  .room ha-icon { --mdc-icon-size: 18px; color: var(--rc-text-2); }
+  .form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--rc-space-2); }
+  .form label { display: flex; flex-direction: column; gap: var(--rc-space-1); font-size: var(--rc-font-s); color: var(--rc-text-2); }
+  .form label.wide { grid-column: 1 / -1; }
+  .form input, .form select { min-height: var(--rc-control-h); box-sizing: border-box; width: 100%; padding: 0 10px;
+    border-radius: var(--rc-radius); border: 1px solid var(--rc-border); background: var(--rc-fill); color: var(--rc-text);
+    font: inherit; font-size: var(--rc-font-m); color-scheme: inherit; }
+  .form input:focus-visible, .form select:focus-visible { outline: 2px solid var(--rc-focus); outline-offset: 2px; }
+  .item .state { margin-left: auto; color: var(--rc-text-2); font-size: var(--rc-font-s); }
+  .item.small { min-height: 44px; }
+  .item.small ha-icon { --mdc-icon-size: 22px; color: var(--rc-text-2); }
 `;
 
 const CARD_STYLE = `
   :host { display: block; ${TOKENS} }
   ha-card { position: relative; }
   .inner { --ha-card-background: transparent; --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-border-color: transparent; }
-  .corner { position: absolute; top: 52px; display: flex; align-items: center; gap: 6px;
-    font-size: 22px; color: var(--rc-text); pointer-events: none; }
-  .corner.left { left: 18px; } .corner.right { right: 18px; }
+  .corner { position: absolute; top: 52px; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px;
+    font-size: 22px; color: var(--rc-text); pointer-events: none; border: none; border-radius: var(--rc-radius); background: transparent; }
+  button.corner { pointer-events: auto; }
+  .corner.left { left: 12px; } .corner.right { right: 18px; }
+  .menu-btn { position: absolute; top: 4px; right: 4px; width: 48px; height: 48px; display: inline-flex; align-items: center;
+    justify-content: center; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--rc-text-2); z-index: 1; }
+  .menu-btn ha-icon { --mdc-icon-size: 24px; }
+  .inner.ro { pointer-events: none; }
+  button.note { width: calc(100% - 2 * var(--rc-space-4)); border: none; text-align: left; font: inherit; font-size: var(--rc-font-s); }
+  .chip.static { cursor: default; }
   .corner ha-icon { --mdc-icon-size: 24px; color: var(--rc-text-2); }
   .extras > .status { margin: -6px var(--rc-space-4) 0; }
   .extras > .caption { margin-top: 2px; }
@@ -159,9 +191,26 @@ class ResideoBase extends HTMLElement {
   _setupDialog() {
     this._dlg = this._root.querySelector("dialog");
     this._root.addEventListener("click", (ev) => this._onClick(ev));
-    this._root.addEventListener("input", (ev) => { if (ev.target.name === "until") this._until = ev.target.value; });
+    this._root.addEventListener("input", (ev) => this._onInput(ev));
+    this._root.addEventListener("change", (ev) => this._onInput(ev));
     // Esc closes the dialog natively; keep the element's idea of it in step.
     this._dlg.addEventListener("close", () => { this._dialog = null; this._error = ""; this._lastDialog = ""; });
+  }
+
+  get _readOnly() { return false; }
+
+  // The fields of the open form (Priority, Vacation Settings) live in this._draft, so the live
+  // re-renders that follow the thermostat keep what was typed.
+  _onInput(ev) {
+    const t = ev.target;
+    if (t.name === "until") { this._until = t.value; return; }
+    if (!this._draft) return;
+    if (t.name === "room") {
+      const id = Number(t.value);
+      if (t.checked) this._draft.rooms.add(id); else this._draft.rooms.delete(id);
+    } else if (t.name in this._draft) {
+      this._draft[t.name] = t.value;
+    }
   }
 
   // Entities of the same device, by the integration's translation key (entity_id as a fallback).
@@ -212,7 +261,8 @@ class ResideoBase extends HTMLElement {
 
   _statusHtml(status, captionInline = false) {
     const main = status.pill
-      ? `<button class="pill" data-act="open" data-dialog="${status.dialog}">${esc(status.pill)}</button>`
+      ? this._readOnly ? `<span class="pill static">${esc(status.pill)}</span>`
+        : `<button class="pill" data-act="open" data-dialog="${status.dialog}">${esc(status.pill)}</button>`
       : status.off
         ? `<span class="plain off"><ha-icon icon="mdi:calendar-remove-outline"></ha-icon>${esc(status.off)}</span>`
         : `<span class="plain">${esc(status.plain)}</span>`;
@@ -265,6 +315,7 @@ class ResideoBase extends HTMLElement {
       const vEnd = this._time("vacation_end");
       const until = vEnd ? `${fmtDay(vEnd)} at ${fmtTime(vEnd)}` : "its end";
       body = `${head("Vacation Hold")}<p>Vacation mode is in effect until ${esc(until)}</p>
+        ${this._hasVacationForm ? `<button class="opt" data-act="open" data-dialog="vacation-settings">Change Vacation…</button>` : ""}
         <button class="opt" data-act="end-vacation">End Vacation</button>`;
     } else if (d === "mode") {
       const modes = MODE_ORDER.filter((m) => (st.attributes.hvac_modes || []).includes(m));
@@ -275,9 +326,13 @@ class ResideoBase extends HTMLElement {
         const info = FANS[f] || { label: f, icon: "mdi:fan" };
         return `<button class="item ${f === st.attributes.fan_mode ? "on" : ""}" data-act="fan" data-value="${esc(f)}"><ha-icon icon="${info.icon}"></ha-icon><span>${esc(info.label)}</span></button>`;
       }).join("");
+    } else if (this._extraDialogBody) {
+      body = this._extraDialogBody(d, st, head);
     }
     return `${body}${err}`;
   }
+
+  get _hasVacationForm() { return false; }
 
   async _call(domain, service, data) {
     try {
@@ -301,7 +356,8 @@ class ResideoBase extends HTMLElement {
     const el = ev.composedPath().find((n) => n.dataset && n.dataset.act);
     if (!el) return;
     const act = el.dataset.act;
-    if (act === "open") { this._dialog = el.dataset.dialog; this._error = ""; }
+    if (this._extraAction && this._extraAction(act, el) !== undefined) return;
+    if (act === "open") { this._openDialog(el.dataset.dialog); }
     else if (act === "close") { this._dlg.close(); return; }
     else if (act === "back") { this._dialog = "hold"; }
     else if (act === "pick-time") { this._dialog = "time"; }
@@ -315,6 +371,41 @@ class ResideoBase extends HTMLElement {
     else if (act === "fan") return this._call("climate", "set_fan_mode", { fan_mode: el.dataset.value });
     this._render();
   }
+
+  _openDialog(name) {
+    this._dialog = name;
+    this._error = "";
+    if (this._initDraft) this._initDraft(name);
+  }
+}
+
+// Card options; everything on by default except read-only.
+const OPTIONS = {
+  show_current_as_primary: true,
+  show_rooms: true,
+  show_humidity: true,
+  show_controls: true,
+  show_menu: true,
+  read_only: false,
+};
+const MENU_ITEMS = [
+  { key: "vacation", label: "Vacation…", icon: "mdi:airplane", dialog: "vacation-settings" },
+  { key: "priority", label: "Room priority…", icon: "mdi:home-group", dialog: "priority" },
+  { key: "settings", label: "Thermostat settings…", icon: "mdi:cog-outline", dialog: "settings" },
+  { key: "history", label: "History", icon: "mdi:chart-line", act: "history" },
+  { key: "device", label: "Device page", icon: "mdi:devices", act: "device" },
+];
+// The thermostat's switches the Settings popup lists, when the device has them.
+const SETTINGS = [
+  { key: "schedule", label: "Schedule", icon: "mdi:calendar-clock" },
+  { key: "feels_like", label: "Feels Like", icon: "mdi:account-heart-outline" },
+  { key: "adaptive_recovery", label: "Adaptive Recovery", icon: "mdi:chart-bell-curve-cumulative" },
+  { key: "emergency_heat", label: "Emergency Heat", icon: "mdi:fire-alert" },
+];
+
+function localInput(d) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 class ResideoThermostatCard extends ResideoBase {
@@ -325,16 +416,32 @@ class ResideoThermostatCard extends ResideoBase {
     this._config = config;
     this._dialog = null;
     this._error = "";
+    this._lastHtml = "";
     if (this._inner) this._inner.setConfig(this._innerConfig());
+    // Read-only also stops the dial and its -/+ (HA's own card, which has no such option).
+    const inner = this._root && this._root.querySelector(".inner");
+    if (inner) inner.classList.toggle("ro", this._readOnly);
+    if (this._hass) this._render();
   }
 
   get _entityId() { return this._config.entity; }
+
+  _opt(name) { return this._config[name] ?? OPTIONS[name]; }
+
+  get _readOnly() { return this._opt("read_only"); }
+
+  get _menuItems() {
+    const chosen = this._config.menu_items;
+    return MENU_ITEMS.filter((m) => !chosen || chosen.includes(m.key));
+  }
+
+  get _hasVacationForm() { return !this._readOnly && this._menuItems.some((m) => m.key === "vacation"); }
 
   // HA's own thermostat card, as is: the room temperature as the big number (its "show current
   // as primary" option, on unless the card config turns it off).
   _innerConfig() {
     return { type: "thermostat", entity: this._config.entity,
-      show_current_as_primary: this._config.show_current_as_primary ?? true };
+      show_current_as_primary: this._opt("show_current_as_primary") };
   }
 
   // The inner card's ⋮ opens HA's generic entity dialog, which this card replaces: hide it.
@@ -359,9 +466,29 @@ class ResideoThermostatCard extends ResideoBase {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "climate", integration: "resideo" } } },
         { name: "show_current_as_primary", default: true, selector: { boolean: {} } },
+        { name: "show_rooms", default: true, selector: { boolean: {} } },
+        { name: "show_humidity", default: true, selector: { boolean: {} } },
+        { name: "show_controls", default: true, selector: { boolean: {} } },
+        { name: "show_menu", default: true, selector: { boolean: {} } },
+        { name: "menu_items", selector: { select: { multiple: true, mode: "list",
+          options: MENU_ITEMS.map((m) => ({ value: m.key, label: m.label.replace("…", "") })) } } },
+        { name: "read_only", default: false, selector: { boolean: {} } },
       ],
-      computeLabel: (s) => ({ entity: "Thermostat", show_current_as_primary: "Room temperature as the big number" }[s.name]),
-      computeHelper: (s) => s.name === "show_current_as_primary" ? "Off: the target temperature is the big number" : undefined,
+      computeLabel: (s) => ({
+        entity: "Thermostat",
+        show_current_as_primary: "Room temperature as the big number",
+        show_rooms: "Room count (top left)",
+        show_humidity: "Humidity (top right)",
+        show_controls: "Mode and Fan buttons",
+        show_menu: "⋮ menu",
+        menu_items: "Menu entries",
+        read_only: "Read-only",
+      }[s.name]),
+      computeHelper: (s) => ({
+        show_current_as_primary: "Off: the target temperature is the big number",
+        menu_items: "None ticked: all of them",
+        read_only: "Shows everything, changes nothing. Hides controls only: it isn't a permission.",
+      }[s.name]),
     };
   }
 
@@ -379,6 +506,7 @@ class ResideoThermostatCard extends ResideoBase {
     if (this._root) return;
     this._root = this.attachShadow({ mode: "open" });
     this._root.innerHTML = `<style>${CARD_STYLE}</style><ha-card><div class="inner"></div><div class="extras"></div></ha-card><dialog class="dlg" autofocus></dialog>`;
+    this._root.querySelector(".inner").classList.toggle("ro", this._readOnly);
     this._setupDialog();
     const helpers = await window.loadCardHelpers();
     this._inner = await helpers.createCardElement(this._innerConfig());
@@ -400,28 +528,157 @@ class ResideoThermostatCard extends ResideoBase {
       ? `Upcoming vacation · ${fmtDay(vStart)}, ${fmtTime(vStart)} – ${fmtDay(vEnd)}, ${fmtTime(vEnd)}` : "";
     const humidity = a.current_humidity;
 
+    const ro = this._readOnly;
     let html = "";
-    if (rooms && !isNaN(Number(rooms.state))) {
-      html += `<div class="corner left" title="Rooms in the priority average"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="color: var(--rc-text-2)"><path d="M3 11 12 4l9 7v9H3z"></path><rect x="8" y="11" width="4" height="4" fill="currentColor" stroke="none"></rect><rect x="12" y="15" width="4" height="4" fill="currentColor" stroke="none"></rect></svg><span>${esc(rooms.state)}</span></div>`;
+    if (this._opt("show_menu") && !ro && this._menuItems.length) {
+      html += `<button class="menu-btn" data-act="open" data-dialog="menu" aria-label="More"><ha-icon icon="mdi:dots-vertical"></ha-icon></button>`;
     }
-    if (humidity !== undefined && humidity !== null) {
+    if (this._opt("show_rooms") && rooms && !isNaN(Number(rooms.state))) {
+      const icon = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="color: var(--rc-text-2)"><path d="M3 11 12 4l9 7v9H3z"></path><rect x="8" y="11" width="4" height="4" fill="currentColor" stroke="none"></rect><rect x="12" y="15" width="4" height="4" fill="currentColor" stroke="none"></rect></svg><span>${esc(rooms.state)}</span>`;
+      html += ro ? `<div class="corner left" title="Rooms in the priority average">${icon}</div>`
+        : `<button class="corner left" data-act="open" data-dialog="priority" aria-label="Room priority: ${esc(rooms.state)} rooms, change">${icon}</button>`;
+    }
+    if (this._opt("show_humidity") && humidity !== undefined && humidity !== null) {
       html += `<div class="corner right" title="Indoor humidity"><ha-icon icon="mdi:water-outline"></ha-icon><span>${esc(humidity)}%</span></div>`;
     }
     html += this._statusHtml(this._status(st));
-    if (upcoming) html += `<div class="note"><ha-icon icon="mdi:calendar-clock"></ha-icon><span>${esc(upcoming)}</span></div>`;
+    if (upcoming) {
+      const note = `<ha-icon icon="mdi:calendar-clock"></ha-icon><span>${esc(upcoming)}</span>`;
+      html += this._hasVacationForm ? `<button class="note" data-act="open" data-dialog="vacation-settings">${note}</button>` : `<div class="note">${note}</div>`;
+    }
     const mode = MODES[st.state] || { label: st.state, icon: "mdi:thermostat" };
     const fan = FANS[a.fan_mode] || { label: a.fan_mode || "—", icon: "mdi:fan" };
     // The Mode button shows what the system is doing: orange while heating, blue while cooling.
     const running = a.hvac_action === "heating" ? HEAT : a.hvac_action === "cooling" ? COOL : null;
-    html += `<div class="chips">
-      <button class="chip" data-act="open" data-dialog="mode" aria-label="Mode ${esc(mode.label)}, change"${running ? ` style="background: color-mix(in srgb, ${running} 20%, transparent)"` : ""}><ha-icon icon="${mode.icon}" style="color:${running || "var(--rc-text-2)"}"></ha-icon>${esc(mode.label)}</button>
-      <button class="chip" data-act="open" data-dialog="fan" aria-label="Fan ${esc(fan.label)}, change"><ha-icon icon="${fan.icon}"></ha-icon>Fan · ${esc(fan.label)}</button>
-    </div>`;
+    if (this._opt("show_controls")) {
+      const tint = running ? ` style="background: color-mix(in srgb, ${running} 20%, transparent)"` : "";
+      const modeInner = `<ha-icon icon="${mode.icon}" style="color:${running || "var(--rc-text-2)"}"></ha-icon>${esc(mode.label)}`;
+      const fanInner = `<ha-icon icon="${fan.icon}"></ha-icon>Fan · ${esc(fan.label)}`;
+      html += ro
+        ? `<div class="chips"><div class="chip static"${tint}>${modeInner}</div><div class="chip static">${fanInner}</div></div>`
+        : `<div class="chips">
+          <button class="chip" data-act="open" data-dialog="mode" aria-label="Mode ${esc(mode.label)}, change"${tint}>${modeInner}</button>
+          <button class="chip" data-act="open" data-dialog="fan" aria-label="Fan ${esc(fan.label)}, change">${fanInner}</button>
+        </div>`;
+    } else if (!upcoming) {
+      html += `<div style="height: var(--rc-space-4)"></div>`;
+    }
     if (html !== this._lastHtml) {
       extras.innerHTML = html;
       this._lastHtml = html;
     }
     this._renderDialog(st);
+  }
+
+  // Fill a form from what the thermostat reports now, when it opens.
+  _initDraft(name) {
+    if (name === "priority") {
+      const a = (this._sibling("priority_rooms") || {}).attributes || {};
+      this._draft = { type: a.priority_type || "PickARoom",
+        rooms: new Set((a.rooms || []).filter((r) => r.selected).map((r) => r.id)) };
+    } else if (name === "vacation-settings") {
+      const start = this._time("vacation_start");
+      const end = this._time("vacation_end");
+      const v = (this._sibling("vacation_start") || {}).attributes || {};
+      const soon = new Date(Date.now() + 3600e3);
+      soon.setMinutes(0, 0, 0);
+      this._draft = {
+        start: localInput(start || soon),
+        end: localInput(end || new Date(soon.getTime() + 7 * 86400e3)),
+        heat: String(v.heat_setpoint ?? 55), cool: String(v.cool_setpoint ?? 85), fan: v.fan || "Auto",
+        existing: Boolean(start && end),
+      };
+    } else {
+      this._draft = null;
+    }
+  }
+
+  _extraDialogBody(d, st, head) {
+    if (d === "menu") {
+      return `${head("Thermostat")}` + this._menuItems.map((m) =>
+        `<button class="item small" ${m.dialog ? `data-act="open" data-dialog="${m.dialog}"` : `data-act="${m.act}"`}><ha-icon icon="${m.icon}"></ha-icon><span>${esc(m.label)}</span></button>`).join("");
+    }
+    if (d === "priority") {
+      const a = (this._sibling("priority_rooms") || {}).attributes || {};
+      const draft = this._draft || { type: "PickARoom", rooms: new Set() };
+      const selected = draft.type === "PickARoom";
+      const rooms = (a.rooms || []).map((r) => {
+        const temp = r.temperature != null ? `${Math.round(r.temperature)}°` : "";
+        const motion = r.motion ? `<ha-icon icon="mdi:motion-sensor" title="Motion"></ha-icon>` : "";
+        const box = selected ? `<input type="checkbox" name="room" value="${r.id}"${draft.rooms.has(r.id) ? " checked" : ""}>` : "";
+        return `<label class="room">${box}<span class="name">${esc(r.name || `Room ${r.id}`)}</span>${motion}<span class="val">${temp}</span></label>`;
+      }).join("");
+      return `${head("Priority")}
+        <div class="seg" role="radiogroup" aria-label="Priority">
+          <button class="${selected ? "on" : ""}" role="radio" aria-checked="${selected}" data-act="prio-type" data-value="PickARoom">Selected</button>
+          <button class="${selected ? "" : "on"}" role="radio" aria-checked="${!selected}" data-act="prio-type" data-value="FollowMe">Active</button>
+        </div>
+        <p>${selected ? "Prioritize comfort in the rooms you pick." : "Active Priority automatically selects rooms with detected motion."}</p>
+        <div class="rooms">${rooms}</div>
+        <button class="go" data-act="save-priority">Hold</button>`;
+    }
+    if (d === "vacation-settings") {
+      const v = this._draft || {};
+      const fans = (st.attributes.fan_modes || ["auto", "on", "Circulate"]).map((f) => {
+        const value = f === "auto" ? "Auto" : f === "on" ? "On" : f;
+        return `<option value="${esc(value)}"${value === v.fan ? " selected" : ""}>${esc((FANS[f] || { label: f }).label)}</option>`;
+      }).join("");
+      return `${head("Vacation Settings")}<p>Use when you will be away from your home for an extended period of time.</p>
+        <div class="form">
+          <label class="wide">From<input type="datetime-local" name="start" value="${esc(v.start || "")}"></label>
+          <label class="wide">To<input type="datetime-local" name="end" value="${esc(v.end || "")}"></label>
+          <label>Heat to<input type="number" name="heat" inputmode="numeric" min="40" max="90" step="1" value="${esc(v.heat || "")}"></label>
+          <label>Cool to<input type="number" name="cool" inputmode="numeric" min="50" max="99" step="1" value="${esc(v.cool || "")}"></label>
+          <label class="wide">Fan<select name="fan">${fans}</select></label>
+        </div>
+        <button class="go" data-act="save-vacation">Save Vacation</button>
+        ${v.existing ? `<button class="opt" data-act="end-vacation">End Vacation</button>` : ""}`;
+    }
+    if (d === "settings") {
+      const rows = SETTINGS.map((x) => ({ ...x, st: this._sibling(x.key, "switch") })).filter((x) => x.st)
+        .map((x) => `<button class="item small" data-act="toggle" data-entity="${esc(x.st.entity_id)}" role="switch" aria-checked="${x.st.state === "on"}">
+          <ha-icon icon="${x.icon}"></ha-icon><span>${esc(x.label)}</span><span class="state">${x.st.state === "on" ? "On" : "Off"}</span></button>`).join("");
+      return `${head("Thermostat settings")}${rows || "<p>No settings to change.</p>"}`;
+    }
+    return "";
+  }
+
+  _extraAction(act, el) {
+    if (act === "prio-type") { this._draft.type = el.dataset.value; this._render(); return true; }
+    if (act === "save-priority") {
+      const d = this._draft;
+      if (d.type === "PickARoom" && !d.rooms.size) { this._error = "Pick at least one room."; this._render(); return true; }
+      this._call("resideo", "set_priority", { priority_type: d.type, ...(d.type === "PickARoom" ? { rooms: [...d.rooms] } : {}) });
+      return true;
+    }
+    if (act === "save-vacation") {
+      const v = this._draft;
+      if (!v.start || !v.end) { this._error = "Pick when it starts and ends."; this._render(); return true; }
+      const at = (s) => s.replace("T", " ") + ":00";
+      this._call("resideo", "set_vacation", { start: at(v.start), end: at(v.end),
+        heat_setpoint: Number(v.heat), cool_setpoint: Number(v.cool), fan_mode: v.fan === "Auto" ? "auto" : v.fan === "On" ? "on" : v.fan });
+      return true;
+    }
+    if (act === "toggle") {
+      this._hass.callService("switch", "toggle", { entity_id: el.dataset.entity })
+        .catch((e) => { this._error = e && e.message ? e.message : String(e); this._render(); });
+      return true;
+    }
+    if (act === "history") {
+      this._dlg.close();
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._entityId }, bubbles: true, composed: true }));
+      return true;
+    }
+    if (act === "device") {
+      this._dlg.close();
+      const device = ((this._hass.entities || {})[this._entityId] || {}).device_id;
+      if (device) {
+        history.pushState(null, "", `/config/devices/device/${device}`);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      }
+      return true;
+    }
+    return undefined;
   }
 }
 

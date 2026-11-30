@@ -169,3 +169,15 @@ async def test_no_vacation_set_leaves_its_times_empty(
     api = home_api(home)
     await setup_integration(hass, mock_config_entry, api)
     assert hass.states.get(eid(hass, "sensor", f"{api.macs[0]}_vacation_end")).state == "unknown"
+
+
+async def test_vacation_start_carries_the_vacation_settings(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    home = load_home("t9-wifi-vacation")
+    vacation = home["data"]["devices"][0]["shadow"]["Reported"]["VacationHold"]
+    api = home_api(home)
+    await setup_integration(hass, mock_config_entry, api)
+    attrs = hass.states.get(eid(hass, "sensor", f"{api.macs[0]}_vacation_start")).attributes
+    assert (attrs["heat_setpoint"], attrs["cool_setpoint"], attrs["fan"]) == (
+        vacation["HeatSetpoint"], vacation["CoolSetpoint"], vacation["FanSwitch"]["Position"])

@@ -106,6 +106,18 @@ def _priority_rooms_attrs(data: ResideoDeviceData) -> dict[str, Any]:
     }
 
 
+def _vacation_settings(data: ResideoDeviceData) -> dict[str, Any] | None:
+    """The vacation's setpoints and fan, while it is in effect or to come (the card edits them)."""
+    if not data.thermostat.vacation_active_or_upcoming(dt_util.utcnow()):
+        return None
+    vacation = data.thermostat.reported.get("VacationHold") or {}
+    return {
+        "heat_setpoint": vacation.get("HeatSetpoint"),
+        "cool_setpoint": vacation.get("CoolSetpoint"),
+        "fan": (vacation.get("FanSwitch") or {}).get("Position"),
+    }
+
+
 def _vacation_time(data: ResideoDeviceData, value: str | None) -> datetime | None:
     """A vacation's start or end, only while that vacation is in effect or still to come."""
     if not data.thermostat.vacation_active_or_upcoming(dt_util.utcnow()):
@@ -245,6 +257,7 @@ DEVICE_SENSORS: tuple[ResideoSensorEntityDescription, ...] = (
         key="vacation_start", translation_key="vacation_start",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda d: _vacation_time(d, d.thermostat.vacation_start),
+        attrs_fn=_vacation_settings,
         exists_fn=lambda d: "VacationHold" in d.thermostat.reported,
     ),
     ResideoSensorEntityDescription(
