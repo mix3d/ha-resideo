@@ -29,3 +29,39 @@ set_schedule:
       required: false
       selector:
         object:
+set_vacation:
+  target:
+    entity:
+      integration: resideo
+      domain: climate
+  fields:
+    start:
+      required: true
+      selector:
+        datetime:
+    end:
+      required: true
+      selector:
+        datetime:
+    heat_setpoint:
+      required: false
+      selector:
+        number:
+          min: 40
+          max: 90
+          unit_of_measurement: "°F"
+    cool_setpoint:
+      required: false
+      selector:
+        number:
+          min: 50
+          max: 99
+          unit_of_measurement: "°F"
+    fan_mode:
+      required: false
+      selector:
+        select:
+          options:
+            - auto
+            - "on"
+            - Circulate

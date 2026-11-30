@@ -224,3 +224,44 @@ async def test_a_change_keeps_the_hold_in_place(
         {"entity_id": eid(hass, "climate", f"{mac}_climate"), "temperature": 63}, blocking=True,
     )
     api.async_set_heat_setpoint.assert_awaited_once_with(mac, 63, **sent)
+
+
+async def test_set_vacation_sends_the_cloud_times_and_current_rooms(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Local times from the service go out in UTC, as the cloud returns them."""
+    await hass.config.async_set_time_zone("America/Los_Angeles")
+    home = load_home("t9-wifi-vacation")
+    api = home_api(home)
+    await setup_integration(hass, mock_config_entry, api)
+    mac = api.macs[0]
+
+    await hass.services.async_call(
+        "resideo", "set_vacation",
+        {"entity_id": eid(hass, "climate", f"{mac}_climate"),
+         "start": "2099-12-20 17:45:00", "end": "2099-12-27 18:30:00", "heat_setpoint": 56.4},
+        blocking=True,
+    )
+    (called_mac, vacation, enabled), _ = api.async_set_vacation_enabled.await_args
+    assert (called_mac, enabled) == (mac, True)
+    assert vacation["VacationStart"] == "2099-12-21T01:45:00.000+00:00"
+    assert vacation["VacationEnd"] == "2099-12-28T02:30:00.000+00:00"
+    assert (vacation["HeatSetpoint"], vacation["CoolSetpoint"]) == (56, 85)
+    assert vacation["FanSwitch"] == {"Position": "Auto"}
+    assert vacation["VacationSensorPriority"] == {
+        "PriorityType": "PickARoom",
+        "SelectedRooms": home["data"]["devices"][0]["priority"]["Priority"]["SelectedRooms"],
+    }
+
+
+async def test_set_vacation_in_the_past_is_refused(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    api, mac = await _setup(hass, mock_config_entry, following_schedule=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "resideo", "set_vacation",
+            {"entity_id": eid(hass, "climate", f"{mac}_climate"), "start": "2000-01-01 10:00:00", "end": "2000-01-02 10:00:00"},
+            blocking=True,
+        )
+    api.async_set_vacation_enabled.assert_not_awaited()

@@ -249,6 +249,17 @@
       "name": "End vacation",
       "description": "End the thermostat's vacation hold, whether it has started or is still to come, like the thermostat's 'End Vacation' button."
     },
+    "set_vacation": {
+      "name": "Set vacation",
+      "description": "Set the thermostat's vacation hold, like the app's Vacation Settings. There is only one vacation at a time: this replaces any that is set.",
+      "fields": {
+        "start": { "name": "Start", "description": "When the vacation starts." },
+        "end": { "name": "End", "description": "When it ends and the schedule resumes." },
+        "heat_setpoint": { "name": "Heat to", "description": "°F while away. Default: the current vacation's, else 55 °F." },
+        "cool_setpoint": { "name": "Cool to", "description": "°F while away. Default: the current vacation's, else 85 °F." },
+        "fan_mode": { "name": "Fan", "description": "Default: the current vacation's, else Auto." }
+      }
+    },
     "get_schedule": {
       "name": "Get schedule",
       "description": "Read the thermostat's whole schedule from Resideo: every day, its periods, their start times, temperatures, fan and rooms."

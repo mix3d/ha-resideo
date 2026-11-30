@@ -13,7 +13,7 @@ the UI immediately and reconciled against later data (see ``OptimisticWriteMixin
 
 from __future__ import annotations
 
-from datetime import time
+from datetime import UTC, datetime, time
 from typing import Any
 
 import voluptuous as vol
@@ -92,6 +92,7 @@ PRESET_VACATION = "vacation"
 
 SERVICE_SET_HOLD_UNTIL = "set_hold_until"
 SERVICE_END_VACATION = "end_vacation"
+SERVICE_SET_VACATION = "set_vacation"
 SERVICE_GET_SCHEDULE = "get_schedule"
 SERVICE_SET_SCHEDULE = "set_schedule"
 
@@ -143,6 +144,17 @@ async def async_setup_entry(
     )
     platform.async_register_entity_service(SERVICE_END_VACATION, None, "async_end_vacation")
     platform.async_register_entity_service(
+        SERVICE_SET_VACATION,
+        {
+            vol.Required("start"): cv.datetime,
+            vol.Required("end"): cv.datetime,
+            vol.Optional("heat_setpoint"): vol.Coerce(float),
+            vol.Optional("cool_setpoint"): vol.Coerce(float),
+            vol.Optional("fan_mode"): cv.string,
+        },
+        "async_set_vacation",
+    )
+    platform.async_register_entity_service(
         SERVICE_GET_SCHEDULE,
         None,
         "async_get_schedule",
@@ -151,6 +163,12 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         SERVICE_SET_SCHEDULE, {vol.Optional("schedule"): dict}, "async_set_schedule"
     )
+
+
+def _cloud_time(when: datetime) -> str:
+    """A time as the cloud writes vacation times: UTC, milliseconds, ``+00:00``
+    (tests/homes/t9-wifi-vacation.json: ``2026-11-21T01:45:00.000+00:00``)."""
+    return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000+00:00")
 
 
 def _until(hold_until: str | None) -> dict[str, str]:
@@ -505,6 +523,53 @@ class ResideoClimate(OptimisticWriteMixin, ResideoEntity, ClimateEntity):
         except ResideoError as err:
             raise HomeAssistantError(f"Failed to set hold: {err}") from err
         await self._async_post_write({"preset": PRESET_HOLD_UNTIL})
+
+    async def async_set_vacation(
+        self,
+        start: datetime,
+        end: datetime,
+        heat_setpoint: float | None = None,
+        cool_setpoint: float | None = None,
+        fan_mode: str | None = None,
+    ) -> None:
+        """Set the vacation hold, as the app's Vacation Settings do (one vacation at a time).
+
+        Setpoints are whole °F, like every payload. Left out, each comes from the vacation the
+        thermostat already reports, else the app's defaults (55 °F / 85 °F, fan Auto). The rooms
+        are the ones picked now. Times go out as the cloud stores and returns them: UTC.
+        """
+        device = self.device
+        if device is None:
+            raise ServiceValidationError("The thermostat isn't available.")
+        # The service's datetime field has no zone: it is Home Assistant's local time.
+        zone = dt_util.get_default_time_zone()
+        start_utc, end_utc = (dt_util.as_utc(t if t.tzinfo else t.replace(tzinfo=zone)) for t in (start, end))
+        if end_utc <= start_utc or end_utc <= dt_util.utcnow():
+            raise ServiceValidationError("The vacation has to end after it starts, and in the future.")
+        reported = device.reported.get("VacationHold") or {}
+        fan = HA_TO_RESIDEO_FAN.get(fan_mode, fan_mode) if fan_mode else (
+            (reported.get("FanSwitch") or {}).get("Position") or RES_FAN_AUTO)
+        heat = heat_setpoint if heat_setpoint is not None else reported.get("HeatSetpoint") or 55
+        cool = cool_setpoint if cool_setpoint is not None else reported.get("CoolSetpoint") or 85
+        if heat >= cool:
+            raise ServiceValidationError("The heat setpoint has to be below the cool setpoint.")
+        priority = self.priority
+        vacation = {
+            "VacationStart": _cloud_time(start_utc),
+            "VacationEnd": _cloud_time(end_utc),
+            "HeatSetpoint": round(heat),
+            "CoolSetpoint": round(cool),
+            "FanSwitch": {"Position": fan},
+            "VacationSensorPriority": {
+                "PriorityType": (priority.priority_type if priority else None) or "PickARoom",
+                "SelectedRooms": (priority.selected_rooms if priority else None) or [0],
+            },
+        }
+        try:
+            await self.coordinator.api.async_set_vacation_enabled(self._mac, vacation, True)
+        except ResideoError as err:
+            raise HomeAssistantError(f"Failed to set the vacation: {err}") from err
+        await self._async_post_write({})
 
     async def async_end_vacation(self) -> None:
         """End the vacation hold, set or running (the T9's "End Vacation")."""
