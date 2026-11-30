@@ -356,3 +356,22 @@ async def test_schedule_is_read_and_replaced_whole(session) -> None:
     (command,) = seen
     assert command.command == "schedule"
     assert command.body == {"ScheduleType": "Timed", "ChannelId": "ds-notification-service"}
+
+
+async def test_priority_sends_the_apps_body(session) -> None:
+    """The First Alert app's /priority body (decompiled, 3.0.5): no Rooms, HoldUntil when held."""
+    url = "https://api.ha.resideo.com/ris-public-api/api/v1/devices/thermostats/" + MAC + "/priority"
+    seen: list[ResideoCommand] = []
+    client = _fresh_client(session, command_cb=seen.append)
+
+    with aioresponses() as m:
+        m.put(url, status=202, payload={"TransactionId": "tx-1"}, repeat=True)
+        await client.set_priority(MAC, "PickARoom", [0, 1], status="HoldUntil", hold_until="17:00:00")
+        await client.set_priority(MAC, "FollowMe", [0], status="PermanentHold")
+
+    assert [c.body for c in seen] == [
+        {"PriorityStatus": "HoldUntil", "CurrentPriority": {"PriorityType": "PickARoom", "SelectedRooms": [0, 1]},
+         "HoldUntil": "17:00:00", "ChannelId": "ds-notification-service"},
+        {"PriorityStatus": "PermanentHold", "CurrentPriority": {"PriorityType": "FollowMe", "SelectedRooms": [0]},
+         "ChannelId": "ds-notification-service"},
+    ]

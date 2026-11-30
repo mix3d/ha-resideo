@@ -54,6 +54,7 @@ from .availability import (
 )
 from .capture import ResideoCapture
 from .const import DOMAIN
+from .hold import write_hold
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -356,6 +357,12 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
             ),
         )
 
+    def _priority_hold(self, mac: str) -> dict[str, Any]:
+        """A room change holds like a temperature change (hold.py), as on the T9."""
+        data = (self.data or {}).get(mac)
+        status, hold_until = write_hold(data.thermostat if data else None)
+        return {"status": status, "hold_until": hold_until}
+
     def priority_override(self, mac: str) -> dict[str, Any]:
         """Shared optimistic overrides for a device's room priority configuration."""
         return self._priority_overrides.setdefault(mac, {})
@@ -386,10 +393,9 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         prev = ov.get("priority_type")
         ov["priority_type"] = priority_type
         rooms_list = sorted(self.effective_selected_rooms(mac, priority)) or [0]
-        status = priority.priority_status or "PermanentHold"
         try:
             return await self.api.async_set_priority(
-                mac, priority_type, rooms_list, status=status
+                mac, priority_type, rooms_list, **self._priority_hold(mac)
             )
         except Exception:
             if had_prev:
@@ -421,10 +427,9 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
             raise ResideoError("At least one room must remain selected in priority configuration")
         rooms_list = sorted(selected)
         p_type = ov.get("priority_type") or priority.priority_type or "PickARoom"
-        status = priority.priority_status or "PermanentHold"
         try:
             return await self.api.async_set_priority(
-                mac, p_type, rooms_list, status=status
+                mac, p_type, rooms_list, **self._priority_hold(mac)
             )
         except Exception:
             if had_prev:

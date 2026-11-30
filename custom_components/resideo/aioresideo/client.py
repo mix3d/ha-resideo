@@ -404,20 +404,23 @@ class ResideoClient:
         priority_type: str,
         rooms: list[int],
         status: str = SETPOINT_PERMANENT_HOLD,
+        hold_until: str | None = None,
     ) -> dict[str, Any]:
-        """Set room priority (PickARoom/FollowMe). ◐ TODO verify live."""
-        return await self._command(
-            mac,
-            "priority",
-            {
-                "PriorityStatus": status,
-                "CurrentPriority": {
-                    "PriorityType": priority_type,
-                    "SelectedRooms": rooms,
-                    "Rooms": None,
-                },
-            },
-        )
+        """Set which rooms the thermostat averages, and how (PickARoom/FollowMe).
+
+        The First Alert app's body (Android 3.0.5, decompiled: "Set priority input", encoder
+        0x9f0ba8): ``PriorityStatus``, ``CurrentPriority {PriorityType, SelectedRooms}`` (its
+        ``Rooms`` is left out when unset, as the app does) and ``HoldUntil`` when the status is
+        one. A priority change is a hold like a setpoint change: the caller picks the status with
+        the same rule (hold.py). ◐ not run yet.
+        """
+        body: dict[str, Any] = {
+            "PriorityStatus": status,
+            "CurrentPriority": {"PriorityType": priority_type, "SelectedRooms": rooms},
+        }
+        if hold_until is not None:
+            body["HoldUntil"] = hold_until
+        return await self._command(mac, "priority", body)
 
     async def set_vacation_enabled(
         self, mac: str, vacation: dict[str, Any], enabled: bool

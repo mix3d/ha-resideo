@@ -34,7 +34,7 @@ COMMANDS_WITHOUT_A_CAPTURE = {
 # Of those, the ones no entity sends: their bodies were never recorded from the app. An entity
 # may start sending one once its body is, in the pull request whose home captures the device
 # confirming it, which takes it off both lists.
-COMMANDS_NO_ENTITY_SENDS = {"priority"}
+COMMANDS_NO_ENTITY_SENDS: set[str] = set()
 
 
 def _route(command: str) -> str:
