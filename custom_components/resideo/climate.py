@@ -44,6 +44,8 @@ from .aioresideo.const import (
     FAN_ON as RES_FAN_ON,
 )
 from .aioresideo.const import (
+    PRIORITY_FOLLOW_ME,
+    PRIORITY_PICK_A_ROOM,
     SETPOINT_HOLD_UNTIL,
     SETPOINT_NO_HOLD,
     SETPOINT_PERMANENT_HOLD,
@@ -94,6 +96,7 @@ PRESET_VACATION = "vacation"
 SERVICE_SET_HOLD_UNTIL = "set_hold_until"
 SERVICE_END_VACATION = "end_vacation"
 SERVICE_SET_VACATION = "set_vacation"
+SERVICE_SET_PRIORITY = "set_priority"
 SERVICE_GET_SCHEDULE = "get_schedule"
 SERVICE_SET_SCHEDULE = "set_schedule"
 SERVICE_SET_SCHEDULE_PERIOD = "set_schedule_period"
@@ -145,6 +148,14 @@ async def async_setup_entry(
         SERVICE_SET_HOLD_UNTIL, {vol.Required("until"): cv.time}, "async_set_hold_until"
     )
     platform.async_register_entity_service(SERVICE_END_VACATION, None, "async_end_vacation")
+    platform.async_register_entity_service(
+        SERVICE_SET_PRIORITY,
+        {
+            vol.Optional("priority_type"): vol.In([PRIORITY_PICK_A_ROOM, PRIORITY_FOLLOW_ME]),
+            vol.Optional("rooms"): vol.All(cv.ensure_list, [vol.Coerce(int)]),
+        },
+        "async_set_priority",
+    )
     platform.async_register_entity_service(
         SERVICE_SET_VACATION,
         {
@@ -585,6 +596,26 @@ class ResideoClimate(OptimisticWriteMixin, ResideoEntity, ClimateEntity):
             await self.coordinator.api.async_set_vacation_enabled(self._mac, vacation, True)
         except ResideoError as err:
             raise HomeAssistantError(f"Failed to set the vacation: {err}") from err
+        await self._async_post_write({})
+
+    async def async_set_priority(
+        self, priority_type: str | None = None, rooms: list[int] | None = None
+    ) -> None:
+        """Choose the rooms the thermostat averages (Selected) or let motion choose (Active).
+
+        Held like a temperature change, as the T9 does: on a timed schedule, until the next period.
+        """
+        priority = self.priority
+        if priority is None or priority.priority_type is None:
+            raise ServiceValidationError("This thermostat doesn't report a room priority.")
+        kind = priority_type or priority.priority_type
+        chosen = rooms if rooms is not None else priority.selected_rooms
+        if kind == PRIORITY_PICK_A_ROOM and not chosen:
+            raise ServiceValidationError("Pick at least one room.")
+        try:
+            await self.coordinator.async_write_priority(self._mac, kind, chosen or [0])
+        except ResideoError as err:
+            raise HomeAssistantError(f"Failed to set the room priority: {err}") from err
         await self._async_post_write({})
 
     async def async_end_vacation(self) -> None:

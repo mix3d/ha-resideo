@@ -52,3 +52,35 @@ async def test_room_change_during_a_hold_until_keeps_its_end(
         blocking=True,
     )
     assert api.async_set_priority.await_args.kwargs == {"status": "HoldUntil", "hold_until": "05:00:00"}
+
+
+async def test_set_priority_sets_type_and_rooms_in_one_held_write(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    api = home_api(load_home("t9-wifi-4-sensors"))
+    await setup_integration(hass, mock_config_entry, api)
+    mac = api.macs[0]
+
+    await hass.services.async_call(
+        "resideo", "set_priority",
+        {"entity_id": eid(hass, "climate", f"{mac}_climate"), "priority_type": "PickARoom", "rooms": [3, 0]},
+        blocking=True,
+    )
+    api.async_set_priority.assert_awaited_once_with(
+        mac, "PickARoom", [0, 3], status="HoldUntil", hold_until="05:00:00"
+    )
+
+
+async def test_priority_rooms_sensor_lists_every_room(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    home = load_home("t9-wifi-4-sensors")
+    device = home["data"]["devices"][0]
+    api = home_api(home)
+    await setup_integration(hass, mock_config_entry, api)
+
+    attrs = hass.states.get(eid(hass, "sensor", f"{api.macs[0]}_priority_rooms")).attributes
+    selected = set(device["priority"]["Priority"]["SelectedRooms"])
+    assert attrs["priority_type"] == device["priority"]["Priority"]["PriorityType"]
+    assert [r["id"] for r in attrs["rooms"]] == [r["Id"] for r in device["rooms"]["Rooms"]]
+    assert {r["id"] for r in attrs["rooms"] if r["selected"]} == selected

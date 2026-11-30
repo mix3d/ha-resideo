@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -66,6 +67,7 @@ class ResideoSensorEntityDescription(SensorEntityDescription):
     exists_fn: Callable[[ResideoDeviceData], bool] = lambda _data: True
     # Overrides native_unit_of_measurement when the unit depends on the account, not the entity.
     native_unit_fn: Callable[[ResideoDataUpdateCoordinator], str] | None = None
+    attrs_fn: Callable[[ResideoDeviceData], dict[str, Any]] | None = None
 
 
 def _next_occurrence(clock: str | None) -> datetime | None:
@@ -89,6 +91,19 @@ def _next_period(device: ResideoThermostat) -> datetime | None:
     if device.setpoint_status not in (SETPOINT_NO_HOLD, SETPOINT_PERMANENT_HOLD):
         return None
     return _next_occurrence(device.next_period_time)
+
+
+def _priority_rooms_attrs(data: ResideoDeviceData) -> dict[str, Any]:
+    """Every room, for choosing the priority (the thermostat card's Priority popup)."""
+    selected = set(data.priority.selected_rooms)
+    return {
+        "priority_type": data.priority.priority_type,
+        "rooms": [
+            {"id": room.id, "name": room.name, "temperature": room.avg_temperature,
+             "humidity": room.avg_humidity, "motion": room.overall_motion, "selected": room.id in selected}
+            for room in data.rooms.rooms
+        ],
+    }
 
 
 def _vacation_time(data: ResideoDeviceData, value: str | None) -> datetime | None:
@@ -241,6 +256,7 @@ DEVICE_SENSORS: tuple[ResideoSensorEntityDescription, ...] = (
     ResideoSensorEntityDescription(
         key="priority_rooms", translation_key="priority_rooms",
         value_fn=lambda d: len(d.priority.selected_rooms),
+        attrs_fn=_priority_rooms_attrs,
         exists_fn=lambda d: d.priority.priority_type is not None,
     ),
     ResideoSensorEntityDescription(
@@ -478,6 +494,8 @@ class ResideoSensor(ResideoEntity, SensorEntity):
     """A sensor reading a value off the thermostat's per-device data."""
 
     entity_description: ResideoSensorEntityDescription
+    # Live room temperatures: in the state machine for the card, not written to history.
+    _unrecorded_attributes = frozenset({"rooms"})
 
     def __init__(
         self,
@@ -495,6 +513,12 @@ class ResideoSensor(ResideoEntity, SensorEntity):
     def native_value(self) -> StateType:
         data = self._device_data
         return self.entity_description.value_fn(data) if data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        data = self._device_data
+        attrs_fn = self.entity_description.attrs_fn
+        return attrs_fn(data) if data and attrs_fn else None
 
 
 class ResideoAccessorySensor(ResideoAccessoryEntity, SensorEntity):

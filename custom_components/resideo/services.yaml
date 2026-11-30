@@ -118,3 +118,23 @@ set_schedule_period:
       required: false
       selector:
         boolean:
+set_priority:
+  target:
+    entity:
+      integration: resideo
+      domain: climate
+  fields:
+    priority_type:
+      required: false
+      selector:
+        select:
+          options:
+            - label: Selected rooms
+              value: PickARoom
+            - label: Active rooms (motion)
+              value: FollowMe
+    rooms:
+      required: false
+      example: "[0, 1]"
+      selector:
+        object:

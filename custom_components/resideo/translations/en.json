@@ -249,6 +249,14 @@
       "name": "End vacation",
       "description": "End the thermostat's vacation hold, whether it has started or is still to come, like the thermostat's 'End Vacation' button."
     },
+    "set_priority": {
+      "name": "Set room priority",
+      "description": "Choose which rooms the thermostat averages (Selected), or let motion choose them (Active). Held like a temperature change, as on the thermostat.",
+      "fields": {
+        "priority_type": { "name": "Priority", "description": "Selected rooms, or Active rooms (motion)." },
+        "rooms": { "name": "Rooms", "description": "Room ids to average, e.g. [0, 1]. Default: the rooms picked now." }
+      }
+    },
     "set_vacation": {
       "name": "Set vacation",
       "description": "Set the thermostat's vacation hold, like the app's Vacation Settings. There is only one vacation at a time: this replaces any that is set.",

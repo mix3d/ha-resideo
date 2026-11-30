@@ -363,6 +363,15 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         status, hold_until = write_hold(data.thermostat if data else None)
         return {"status": status, "hold_until": hold_until}
 
+    async def async_write_priority(
+        self, mac: str, priority_type: str, rooms: list[int]
+    ) -> dict[str, Any]:
+        """Set the priority type and rooms in one write, held like a temperature change."""
+        self._priority_overrides.pop(mac, None)  # this write supersedes pending switch edits
+        return await self.api.async_set_priority(
+            mac, priority_type, sorted(rooms), **self._priority_hold(mac)
+        )
+
     def priority_override(self, mac: str) -> dict[str, Any]:
         """Shared optimistic overrides for a device's room priority configuration."""
         return self._priority_overrides.setdefault(mac, {})
