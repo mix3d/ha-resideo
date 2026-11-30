@@ -8,7 +8,7 @@
  * humidity at the dial's top corners; the hold status ("Following Schedule", "Using Away Settings"
  * when geofenced, "Schedule Off", or a pill that opens Hold Options / Vacation Hold like the T9);
  * an upcoming-vacation note; T9-style Mode and Fan buttons; and a ⋮ menu (Vacation Settings, Room
- * priority, Thermostat settings, History, Device page). Each part can be turned off in the card's
+ * priority, Thermostat settings, History, Device page; untick every entry to hide it). Each part can be turned off in the card's
  * editor, and `read_only: true` shows it all without controls. The hold status is also a card
  * feature, `custom:resideo-hold-feature`, for HA's own thermostat and tile cards.
  *
@@ -385,7 +385,6 @@ const OPTIONS = {
   show_rooms: true,
   show_humidity: true,
   show_controls: true,
-  show_menu: true,
   read_only: false,
 };
 const MENU_ITEMS = [
@@ -430,9 +429,10 @@ class ResideoThermostatCard extends ResideoBase {
 
   get _readOnly() { return this._opt("read_only"); }
 
+  // Unset: every entry. None ticked: no ⋮ at all.
   get _menuItems() {
     const chosen = this._config.menu_items;
-    return MENU_ITEMS.filter((m) => !chosen || chosen.includes(m.key));
+    return MENU_ITEMS.filter((m) => !Array.isArray(chosen) || chosen.includes(m.key));
   }
 
   get _hasVacationForm() { return !this._readOnly && this._menuItems.some((m) => m.key === "vacation"); }
@@ -469,8 +469,7 @@ class ResideoThermostatCard extends ResideoBase {
         { name: "show_rooms", default: true, selector: { boolean: {} } },
         { name: "show_humidity", default: true, selector: { boolean: {} } },
         { name: "show_controls", default: true, selector: { boolean: {} } },
-        { name: "show_menu", default: true, selector: { boolean: {} } },
-        { name: "menu_items", selector: { select: { multiple: true, mode: "list",
+        { name: "menu_items", default: MENU_ITEMS.map((m) => m.key), selector: { select: { multiple: true, mode: "list",
           options: MENU_ITEMS.map((m) => ({ value: m.key, label: m.label.replace("…", "") })) } } },
         { name: "read_only", default: false, selector: { boolean: {} } },
       ],
@@ -480,13 +479,12 @@ class ResideoThermostatCard extends ResideoBase {
         show_rooms: "Room count (top left)",
         show_humidity: "Humidity (top right)",
         show_controls: "Mode and Fan buttons",
-        show_menu: "⋮ menu",
-        menu_items: "Menu entries",
+        menu_items: "⋮ menu",
         read_only: "Read-only",
       }[s.name]),
       computeHelper: (s) => ({
         show_current_as_primary: "Off: the target temperature is the big number",
-        menu_items: "None ticked: all of them",
+        menu_items: "Untick them all to hide the ⋮",
         read_only: "Shows everything, changes nothing. Hides controls only: it isn't a permission.",
       }[s.name]),
     };
@@ -530,7 +528,7 @@ class ResideoThermostatCard extends ResideoBase {
 
     const ro = this._readOnly;
     let html = "";
-    if (this._opt("show_menu") && !ro && this._menuItems.length) {
+    if (!ro && this._menuItems.length) {
       html += `<button class="menu-btn" data-act="open" data-dialog="menu" aria-label="More"><ha-icon icon="mdi:dots-vertical"></ha-icon></button>`;
     }
     if (this._opt("show_rooms") && rooms && !isNaN(Number(rooms.state))) {
