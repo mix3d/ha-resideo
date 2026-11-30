@@ -152,7 +152,6 @@ const CARD_STYLE = `
   .menu-btn { position: absolute; top: 4px; right: 4px; width: 48px; height: 48px; display: inline-flex; align-items: center;
     justify-content: center; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--rc-text-2); z-index: 1; }
   .menu-btn ha-icon { --mdc-icon-size: 24px; }
-  .inner.ro { cursor: default; }
   button.note { width: calc(100% - 2 * var(--rc-space-4)); border: none; text-align: left; font: inherit; font-size: var(--rc-font-s); }
   .chip.static { cursor: default; }
   .corner ha-icon { --mdc-icon-size: 24px; color: var(--rc-text-2); }
@@ -417,7 +416,7 @@ class ResideoThermostatCard extends ResideoBase {
     this._error = "";
     this._lastHtml = "";
     if (this._inner) this._inner.setConfig(this._innerConfig());
-    if (this._root) this._lockInner();
+    this._lockInner();
     if (this._hass) this._render();
   }
 
@@ -442,13 +441,34 @@ class ResideoThermostatCard extends ResideoBase {
       show_current_as_primary: this._opt("show_current_as_primary") };
   }
 
-  // Read-only also stops the dial and its -/+ (HA's own card, which has no such option).
-  // `inert`, not pointer-events: HA's -/+ and slider turn pointer events back on for
-  // themselves, and keyboard focus would still reach them.
-  _lockInner() {
-    const inner = this._root.querySelector(".inner");
-    inner.inert = this._readOnly;
-    inner.classList.toggle("ro", this._readOnly);
+  // Read-only on HA's own card, which has no such option: its -/+ are hidden and its dial set
+  // `readonly`, as HA does for a climate entity without a target temperature: the target
+  // still shows, nothing drags. Run after every render of the inner card, which can replace
+  // the dial (single or dual) and doesn't bind `readonly` itself while active.
+  async _lockInner() {
+    const inner = this._inner;
+    if (!inner) return;
+    await inner.updateComplete;
+    const control = inner.shadowRoot && inner.shadowRoot.querySelector("ha-state-control-climate-temperature");
+    if (!control) return;
+    await control.updateComplete;
+    const root = control.shadowRoot;
+    if (!root) return;
+    let style = root.querySelector("style[data-resideo-ro]");
+    if (!style) {
+      style = document.createElement("style");
+      style.dataset.resideoRo = "";
+      root.appendChild(style);
+    }
+    style.textContent = this._readOnly ? ".buttons { display: none !important; }" : "";
+    root.querySelectorAll("ha-control-circular-slider").forEach((slider) => {
+      if (this._readOnly) {
+        if (!slider.readonly) { slider.readonly = true; slider.dataset.resideoRo = ""; }
+      } else if ("resideoRo" in slider.dataset) {
+        slider.readonly = false;
+        delete slider.dataset.resideoRo;
+      }
+    });
   }
 
   // The inner card's ⋮ opens HA's generic entity dialog, which this card replaces: hide it.
@@ -502,7 +522,7 @@ class ResideoThermostatCard extends ResideoBase {
 
   set hass(hass) {
     this._hass = hass;
-    if (this._inner) this._inner.hass = hass;
+    if (this._inner) { this._inner.hass = hass; this._lockInner(); }
     this._build();
     this._render();
   }
@@ -511,13 +531,13 @@ class ResideoThermostatCard extends ResideoBase {
     if (this._root) return;
     this._root = this.attachShadow({ mode: "open" });
     this._root.innerHTML = `<style>${CARD_STYLE}</style><ha-card><div class="inner"></div><div class="extras"></div></ha-card><dialog class="dlg" autofocus></dialog>`;
-    this._lockInner();
     this._setupDialog();
     const helpers = await window.loadCardHelpers();
     this._inner = await helpers.createCardElement(this._innerConfig());
     this._inner.hass = this._hass;
     this._root.querySelector(".inner").appendChild(this._inner);
     this._hideMoreInfo();
+    this._lockInner();
   }
 
   _render() {
